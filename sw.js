@@ -1,29 +1,18 @@
-const CACHE_NAME = 'plc-ladder-sim-v3';
-const APP_SHELL = [
+const CACHE_NAME = 'plc-laddersim-v2';
+const CORE_ASSETS = [
   './',
   './index.html',
   './manifest.json',
-  './apple-touch-icon.png',
   './icon-192.png',
-  './icon-512.png'
-];
-const EXTERNAL_ASSETS = [
-  'https://cdn.tailwindcss.com/3.4.17',
-  'https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js',
-  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&display=swap'
+  './icon-512.png',
+  './apple-touch-icon.png'
 ];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      const localTasks = APP_SHELL.map((url) => cache.add(url));
-      const extTasks = EXTERNAL_ASSETS.map((url) =>
-        fetch(url, { mode: 'no-cors' })
-          .then((res) => cache.put(url, res))
-          .catch(() => {})
-      );
-      return Promise.allSettled([...localTasks, ...extTasks]);
-    }).then(() => self.skipWaiting())
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(CORE_ASSETS))
+      .then(() => self.skipWaiting())
   );
 });
 
@@ -36,39 +25,35 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+  if (event.request.method !== 'GET') return;
   const req = event.request;
-  if (req.method !== 'GET') return;
+  const isNav = req.mode === 'navigate' || (req.headers.get('accept') || '').includes('text/html');
 
-  if (req.mode === 'navigate') {
+  if (isNav) {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put('./index.html', copy)).catch(() => {});
-          }
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((c) => c.put(req, copy));
           return res;
         })
-        .catch(() =>
-          caches.match('./index.html').then((r) => r || caches.match('./'))
-        )
+        .catch(() => caches.match(req).then((r) => r || caches.match('./index.html')))
     );
     return;
   }
 
   event.respondWith(
-    caches.match(req, { ignoreVary: true }).then((cached) => {
-      const fetchPromise = fetch(req)
+    caches.match(req).then((cached) => {
+      const networkFetch = fetch(req)
         .then((res) => {
           if (res && (res.status === 200 || res.type === 'opaque')) {
             const copy = res.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+            caches.open(CACHE_NAME).then((c) => c.put(req, copy));
           }
           return res;
         })
         .catch(() => cached);
-
-      return cached || fetchPromise;
+      return cached || networkFetch;
     })
   );
 });
